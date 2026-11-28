@@ -99,4 +99,5 @@ VECTOR; attempting vector search then returns an unsupported-feature error.
 
 The focused tests are in `test/vector` and
 `test/unit/vector_unavailable_test.lua`. The three-replicaset fixture is in
-`test/vshard-vector`.
+`test/vshard-vector`. See the [local verification report](vector-search-verification.md)
+for commands and results.

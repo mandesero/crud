@@ -1,0 +1,58 @@
+name: vector-search
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  vector-search:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: docker.io/tarantool/testing:ubuntu-jammy
+      options: '--init --privileged'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: mandesero/tarantool
+          ref: 64cf68c825fc481c472e8e565c82335eb7695dc2
+          path: .vector-core
+          fetch-depth: 0
+          submodules: recursive
+      - uses: ./.vector-core/.github/actions/install-deps-debian
+      - name: Build native VECTOR support
+        run: |
+          git -C .vector-core fetch --no-tags https://github.com/tarantool/tarantool.git \
+            refs/tags/3.10.0-entrypoint:refs/tags/3.10.0-entrypoint
+          cmake -S .vector-core -B .vector-core/build \
+            -DCMAKE_BUILD_TYPE=Debug
+          cmake --build .vector-core/build --target tarantool -j 8
+      - uses: actions/checkout@v4
+        with:
+          repository: mandesero/vshard
+          ref: 674cda708d957cc145aa4f0622804bb5c2f8007a
+          path: .vector-vshard
+          submodules: recursive
+      - name: Install focused test dependencies
+        run: |
+          apt-get install -y python3-venv
+          python3 -m venv --system-site-packages .vector-python
+          .vector-python/bin/python -m pip install 'tarantool==0.12'
+          git clone --depth 1 --branch 3.3.0 https://github.com/tarantool/checks.git .vector-deps/checks
+          git clone --depth 1 --branch 2.2.1 https://github.com/tarantool/errors.git .vector-deps/errors
+          git clone --depth 1 --branch 1.0.1 https://github.com/tarantool/luatest.git .vector-deps/luatest
+      - name: Run CRUD VECTOR contracts and cluster scenarios
+        shell: bash
+        run: |
+          export PATH="$PWD/.vector-core/build/src:$PWD/.vector-python/bin:$PATH"
+          export LUA_PATH=";;"
+          for dir in "$PWD" .vector-vshard .vector-deps/{checks,errors,luatest}; do
+            dir="$(realpath "$dir")"
+            LUA_PATH="$dir/?.lua;$dir/?/init.lua;$LUA_PATH"
+          done
+          tarantool .vector-deps/luatest/bin/luatest -v test/vector \
+            test/unit/vector_unavailable_test.lua test/unit/privileges_test.lua
+          export VSHARD_ROOT="$PWD/.vector-vshard"
+          export TARANTOOL_BIN="$PWD/.vector-core/build/src/tarantool"
+          test/vshard-vector/run.sh
